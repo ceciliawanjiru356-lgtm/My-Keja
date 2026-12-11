@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Landlord Dashboard | Keja Yangu{% endblock %}
+
+{% block content %}
+
+<style>
+  .landlord-page, .plain-page {
+    background: url("{% static 'image/bg.jpg' %}") center / cover no-repeat fixed !important;
+  }
+</style>
+
+<div class="container dash">
+
+  <!-- Top bar -->
+  <div class="dash-top">
+    <div>
+      <h1>Landlord dashboard 🏢</h1>
+      <p class="dash-sub">Welcome, {{ user.first_name|default:user.username }}. Here is how your properties are doing.</p>
+    </div>
+    <div class="dash-actions">
+      <a class="btn-dash" href="{% url 'notices' %}">+ Post a notice</a>
+      <a class="btn-dash btn-dash-outline" href="{% url 'payments' %}">Payments</a>
+      <a class="btn-dash btn-dash-outline" href="{% url 'issues' %}">Issues</a>
+      <a class="btn-dash btn-dash-outline" href="{% url 'dashboard' %}">My tenant view</a>
+    </div>
+  </div>
+
+  {% if properties %}
+
+  <!-- Stats -->
+  <div class="stat-grid">
+    <div class="dash-card stat">
+      <div class="stat-label">Properties</div>
+      <div class="stat-value">{{ properties|length }}</div>
+      <div class="stat-note">{{ units|length }} unit{{ units|length|pluralize }} in total</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Occupancy</div>
+      <div class="stat-value">{{ occupied }} / {{ units|length }}</div>
+      <div class="stat-note">{{ vacant }} vacant</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Expected rent</div>
+      <div class="stat-value">KES {{ expected|floatformat:0 }}</div>
+      <div class="stat-note">per month</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Collected</div>
+      <div class="stat-value ok">KES {{ collected|floatformat:0 }}</div>
+      <div class="stat-note">{{ rate }}% of expected</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Pending</div>
+      <div class="stat-value warn">KES {{ pending|floatformat:0 }}</div>
+      <div class="stat-note">awaiting payment</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Open issues</div>
+      <div class="stat-value {% if open_issues %}bad{% endif %}">{{ open_issues|length }}</div>
+      <div class="stat-note">need attention</div>
+    </div>
+  </div>
+
+  <!-- Collection progress -->
+  <div class="dash-card">
+    <h2>Rent collection</h2>
+    <progress class="rent-progress" value="{{ rate }}" max="100">{{ rate }}%</progress>
+    <p class="dash-empty" style="margin-top:8px">{{ rate }}% of expected rent collected</p>
+  </div>
+
+  <!-- Units -->
+  <div class="dash-card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+      <h2 style="margin: 0;">My units</h2>
+      <button type="button" class="btn-dash" onclick="document.getElementById('add-unit-form').style.display='block'">+ Add Unit</button>
+    </div>
+
+    <!-- Collapsible Add Unit Form -->
+    <div id="add-unit-form" style="display: none; background: rgba(0,0,0,0.03); padding: 12px; border-radius: 8px; margin-bottom: 1rem;">
+      <form method="POST">
+        {% csrf_token %}
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px;">
+          <select name="property_id" required style="padding: 8px;">
+            {% for prop in properties %}
+              <option value="{{ prop.id }}">{{ prop.name }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" name="unit_number" placeholder="Unit No. (e.g., A1)" required style="padding: 8px;">
+          <input type="number" step="0.01" name="rent_amount" placeholder="Monthly Rent (KES)" required style="padding: 8px;">
+          <input type="text" name="tenant_username" placeholder="Tenant Username (optional)" style="padding: 8px;">
+        </div>
+        <div style="margin-top: 10px;">
+          <button type="submit" name="add_unit" class="btn-dash">Save Unit</button>
+          <button type="button" class="btn-dash btn-dash-outline" onclick="document.getElementById('add-unit-form').style.display='none'">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="table-wrap">
+      <table class="dash-table">
+        <tr>
+          <th>Property</th>
+          <th>Unit</th>
+          <th>Tenant</th>
+          <th>Rent</th>
+          <th>Status</th>
+          <th>Assign / Vacate</th>
+        </tr>
+        {% for u in units %}
+        <tr>
+          <td>{{ u.property.name }}</td>
+          <td>{{ u.unit_number }}</td>
+          <td>{% if u.tenant %}{{ u.tenant.get_full_name|default:u.tenant.username }}{% else %}-{% endif %}</td>
+          <td>KES {{ u.rent_amount|floatformat:0 }}</td>
+          <td>
+            {% if u.tenant %}<span class="badge-s paid">Occupied</span>
+            {% else %}<span class="badge-s pending">Vacant</span>{% endif %}
+          </td>
+          <td>
+            <form method="POST" style="display: flex; gap: 6px;">
+              {% csrf_token %}
+              <input type="hidden" name="unit_id" value="{{ u.id }}">
+              <input type="text" name="tenant_username" value="{{ u.tenant.username|default:'' }}" placeholder="Username (blank=vacate)" style="padding: 4px; width: 150px;">
+              <button type="submit" name="assign_tenant" class="btn-dash">Update</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="dash-empty">No units yet. Click "+ Add Unit" above to create one.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+  <!-- Payments and issues -->
+  <div class="two-col">
+    <div class="dash-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+        <h2 style="margin: 0;">Recent payments</h2>
+        <a href="{% url 'payments' %}" style="font-size: 0.9rem;">View all →</a>
+      </div>
+      {% if recent_payments %}
+      <div class="table-wrap">
+        <table class="dash-table">
+          <tr><th>Unit</th><th>Tenant</th><th>Amount</th><th>Status</th></tr>
+          {% for p in recent_payments %}
+          <tr>
+            <td>{{ p.unit.unit_number }}</td>
+            <td>{{ p.tenant.username }}</td>
+            <td>KES {{ p.amount|floatformat:0 }}</td>
+            <td><span class="badge-s {{ p.status }}">{{ p.get_status_display }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="dash-empty">No payments recorded yet.</p>{% endif %}
+    </div>
+
+    <div class="dash-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+        <h2 style="margin: 0;">Open issues</h2>
+        <a href="{% url 'issues' %}" style="font-size: 0.9rem;">Manage all →</a>
+      </div>
+      {% if open_issues %}
+      <div class="table-wrap">
+        <table class="dash-table">
+          <tr><th>Unit</th><th>Issue</th><th>Status</th></tr>
+          {% for i in open_issues %}
+          <tr>
+            <td>{{ i.unit.unit_number }}</td>
+            <td>{{ i.title }}<div class="stat-note">by {{ i.reported_by.username }}, {{ i.created_at|date:"d M" }}</div></td>
+            <td><span class="badge-s {{ i.status }}">{{ i.get_status_display }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="dash-empty">No open issues. All good!</p>{% endif %}
+    </div>
+  </div>
+
+  {% else %}
+
+  <div class="dash-card dash-welcome">
+    <div class="welcome-icon">🏢</div>
+    <h2>No properties yet</h2>
+    <p>Your landlord access is approved, but no property is linked to your account yet. Ask the admin to add your property, then your units, tenants and payments will appear here.</p>
+  </div>
+
+  {% endif %}
+</div>
+{% endblock %}

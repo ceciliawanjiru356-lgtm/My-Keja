@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Keja Yangu | Smart estate living{% endblock %}
+
+{% block content %}
+
+<!-- Hero -->
+<section class="hero">
+  <div class="container text-center">
+    <h1 class="hero-title">Your estate, all in one place.</h1>
+    <p class="hero-text">Pay rent, report issues and stay updated with your landlord, without the stress.</p>
+
+    {% if user.is_authenticated %}
+      <div class="d-flex justify-content-center gap-3 flex-wrap">
+        <a href="{% url 'dashboard' %}" class="btn btn-light btn-lg">Go to my dashboard</a>
+        <a href="#features" class="btn btn-outline-light btn-lg">Learn more</a>
+      </div>
+    {% else %}
+      <div class="hero-form mx-auto">
+        <h2>Create your account</h2>
+
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert alert-danger py-2" role="alert">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <form method="post" action="{% url 'index' %}">
+          {% csrf_token %}
+          <input type="text" name="username" placeholder="Username"
+                 aria-label="Username" autocomplete="username" required>
+                 <br><br>
+          <input type="email" name="email" placeholder="Email"
+                 aria-label="Email" autocomplete="email" required>
+                 <br><br>
+          <input type="tel" name="phone" placeholder="Phone e.g. +254 712 345 678"
+                 aria-label="Phone number" autocomplete="tel" required>
+                 <br><br>
+          <input type="password" name="password1" placeholder="Password"
+                 aria-label="Password" autocomplete="new-password" required>
+                 <br><br>
+          <input type="password" name="password2" placeholder="Confirm password"
+                 aria-label="Confirm password" autocomplete="new-password" required>
+                 <br><br>
+          <button type="submit" class="btn btn-light btn-lg w-100">Register</button>
+        </form>
+        <p class="hero-signin">Already have an account? <a href="{% url 'login' %}">Sign in</a></p>
+        <a href="#features" class="btn btn-outline-light mt-2">Learn more</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- Features -->
+<section id="features" class="container section">
+  <h2 class="text-center mb-4">What you can do</h2>
+  <div class="row g-4">
+    <div class="col-md-4">
+      <div class="card feature h-100">
+        <div class="feature-icon">💰</div>
+        <h3>Pay rent</h3>
+        <p>See your rent status and payment history at a glance. M-Pesa payments are coming soon.</p>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="card feature h-100">
+        <div class="feature-icon">🛠️</div>
+        <h3>Report issues</h3>
+        <p>Leaking tap or broken gate light? Report it in seconds and track when it gets fixed.</p>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="card feature h-100">
+        <div class="feature-icon">📢</div>
+        <h3>Stay informed</h3>
+        <p>Get notices from your landlord about water shutdowns, meetings and more.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- How it works -->
+<section class="container section">
+  <h2 class="text-center mb-4">How it works</h2>
+  <div class="row g-4 text-center">
+    <div class="col-md-4"><div class="step-number">1</div><h3 class="h6">Create your account</h3><p class="sub">Register as a tenant or landlord. Landlords are approved by the admin.</p></div><br><br>
+    <div class="col-md-4"><div class="step-number">2</div><h3 class="h6">Sign in</h3><p class="sub">Open your personal dashboard.</p></div><br><br>
+    <div class="col-md-4"><div class="step-number">3</div><h3 class="h6">Manage your home</h3><p class="sub">Pay, report and read notices.</p></div>
+  </div>
+</section>
+
+{% endblock %}

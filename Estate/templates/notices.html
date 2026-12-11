@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}Notice Board | Keja Yangu{% endblock %}
+{% block content %}
+<div class="container">
+  <h1>Notice board</h1>
+  <p class="sub">Announcements from your landlord.</p>
+
+  <!-- Only approved landlords can see and submit this form -->
+  {% if request.user.profile.role == 'landlord' %}
+  <div class="card" style="margin-bottom: 1.5rem;">
+    <h3>Post a New Notice</h3>
+    <form method="POST">
+      {% csrf_token %}
+      <div style="margin-bottom: 10px;">
+        <label>Property</label><br>
+        <select name="property_id" required style="width: 100%; padding: 8px;">
+          <option value="">-- Select Property --</option>
+          {% for prop in properties %}
+            <option value="{{ prop.id }}">{{ prop.name }} ({{ prop.location }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label>Title</label><br>
+        <input type="text" name="title" placeholder="e.g., Water Maintenance" required style="width: 100%; padding: 8px;">
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label>Message</label><br>
+        <textarea name="message" rows="3" placeholder="Write your announcement here..." required style="width: 100%; padding: 8px;"></textarea>
+      </div>
+
+      <button type="submit" class="btn">Post Notice</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Notice list (Visible to both Landlords and Tenants) -->
+  <div class="card">
+    {% for n in notices %}
+    <div class="notice">
+      <strong>{{ n.title }}</strong>
+      <div>{{ n.message }}</div>
+      <div class="meta">{{ n.property.name }} · posted by {{ n.posted_by.username }} · {{ n.created_at|date:"d M Y, H:i" }}</div>
+    </div>
+    {% empty %}<p class="empty">No notices yet.</p>{% endfor %}
+  </div>
+</div>
+{% endblock %}

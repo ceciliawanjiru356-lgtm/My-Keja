@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+{% block title %}My Issues | Keja Yangu{% endblock %}
+{% block content %}
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>{% if request.user.profile.role == 'landlord' %}Property Issues{% else %}My issues{% endif %}</h1>
+      <p class="sub">{% if request.user.profile.role == 'landlord' %}Maintenance problems reported by your tenants.{% else %}Problems you have reported.{% endif %}</p>
+    </div>
+
+    <!-- Only Tenants see the Report Issue button -->
+    {% if request.user.profile.role == 'tenant' %}
+    <button type="button" class="btn" onclick="document.getElementById('issue-form').style.display='block'">+ Report an issue</button>
+    {% endif %}
+  </div>
+
+  <!-- Tenant Report Issue Form (Hidden until button clicked) -->
+  {% if request.user.profile.role == 'tenant' %}
+  <div id="issue-form" class="card" style="display: none; margin-bottom: 1.5rem;">
+    <h3>Report a Maintenance Issue</h3>
+    <form method="POST">
+      {% csrf_token %}
+      <div style="margin-bottom: 10px;">
+        <label>House / Unit</label><br>
+        <select name="unit_id" required style="width: 100%; padding: 8px;">
+          <option value="">-- Select Your Unit --</option>
+          {% for unit in units %}
+            <option value="{{ unit.id }}">{{ unit.property.name }} - Unit {{ unit.unit_number }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label>Issue Title</label><br>
+        <input type="text" name="title" placeholder="e.g., Leaking kitchen sink" required style="width: 100%; padding: 8px;">
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label>Description</label><br>
+        <textarea name="description" rows="3" placeholder="Describe the problem in detail..." required style="width: 100%; padding: 8px;"></textarea>
+      </div>
+
+      <button type="submit" name="create_issue" class="btn">Submit Issue</button>
+      <button type="button" onclick="document.getElementById('issue-form').style.display='none'" style="margin-left: 8px;">Cancel</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Issues Table -->
+  <div class="card">
+    {% if issues %}
+    <table>
+      <tr>
+        <th>Title</th>
+        <th>Unit</th>
+        <th>Description</th>
+        <th>Date</th>
+        <th>Status</th>
+        {% if request.user.profile.role == 'landlord' %}<th>Action</th>{% endif %}
+      </tr>
+      {% for i in issues %}
+      <tr>
+        <td><strong>{{ i.title }}</strong></td>
+        <td>{{ i.unit.property.name }} ({{ i.unit.unit_number }})</td>
+        <td>{{ i.description|truncatechars:80 }}</td>
+        <td>{{ i.created_at|date:"d M Y" }}</td>
+        <td><span class="badge {{ i.status }}">{{ i.get_status_display }}</span></td>
+
+        <!-- Only Landlords can update status -->
+        {% if request.user.profile.role == 'landlord' %}
+        <td>
+          <form method="POST" style="display: flex; gap: 6px;">
+            {% csrf_token %}
+            <input type="hidden" name="issue_id" value="{{ i.id }}">
+            <select name="status" style="padding: 4px;">
+              <option value="open" {% if i.status == 'open' %}selected{% endif %}>Open</option>
+              <option value="in_progress" {% if i.status == 'in_progress' %}selected{% endif %}>In progress</option>
+              <option value="resolved" {% if i.status == 'resolved' %}selected{% endif %}>Resolved</option>
+            </select>
+            <button type="submit" name="update_status" class="btn">Save</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="empty">{% if request.user.profile.role == 'landlord' %}No issues reported on your properties yet.{% else %}You have not reported any issues.{% endif %}</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

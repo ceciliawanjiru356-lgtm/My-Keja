@@ -1,0 +1,190 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}My Dashboard | Keja Yangu{% endblock %}
+
+{% block content %}
+<div class="container dash">
+
+  <!-- Top bar -->
+  <div class="dash-top">
+    <div>
+      <h1>Hello, {{ user.first_name|default:user.username }} 👋</h1>
+      <p class="dash-sub">Here is what is happening at your home.</p>
+    </div>
+    <div class="dash-actions">
+      {% if unit %}<a class="btn-dash" href="{% url 'issues' %}">+ Report an issue</a>{% endif %}
+      <a class="btn-dash" href="{% url 'payments' %}">💳 Payments</a>
+      {% if is_landlord %}
+        <a class="btn-dash btn-dash-outline" href="{% url 'landlord' %}">Landlord dashboard</a>
+      {% else %}
+        <a class="btn-dash btn-dash-outline" href="{% url 'request_landlord' %}">Become a landlord</a>
+      {% endif %}
+      <form method="post" action="{% url 'logout' %}" style="display:inline">
+        {% csrf_token %}
+        <button type="submit" class="btn-dash btn-dash-outline">Log out</button>
+      </form>
+    </div>
+  </div>
+
+  {% for message in messages %}
+    <div class="{% if message.tags == 'success' %}auth-success{% else %}auth-alert{% endif %}" role="alert">{{ message }}</div>
+  {% endfor %}
+
+  {% if unit %}
+
+  <!-- Pay rent with M-Pesa -->
+  <form method="post" action="{% url 'pay_rent' %}" class="dash-card pay-card">
+    {% csrf_token %}
+    <h2>💳 Pay rent with M-Pesa</h2>
+    <div class="pay-amount">KES {{ unit.rent_amount|floatformat:0 }}</div>
+    <label for="pay-phone">M-Pesa phone number</label>
+    <input type="tel" id="pay-phone" name="phone" value="{{ user.profile.phone_number }}" placeholder="0712345678" required>
+    <button type="submit" class="btn-pay">Pay now</button>
+    <p class="pay-note">You will get a prompt on your phone. Enter your M-Pesa PIN to confirm.</p>
+  </form>
+
+  <!-- Stats -->
+  <div class="stat-grid">
+    <div class="dash-card stat">
+      <div class="stat-label">My unit</div>
+      <div class="stat-value">{{ unit.unit_number }}</div>
+      <div class="stat-note">{{ unit.property.name }}</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Monthly rent</div>
+      <div class="stat-value">KES {{ unit.rent_amount|floatformat:0 }}</div>
+    </div>
+    <div class="dash-card stat">
+      <div class="stat-label">Latest rent status</div>
+      <div class="stat-value">
+        {% if latest_payment %}
+          <span class="badge-s {{ latest_payment.status }}">{{ latest_payment.get_status_display }}</span>
+        {% else %}
+          <span class="badge-s pending">No payment yet</span>
+        {% endif %}
+      </div>
+      {% if latest_payment %}<div class="stat-note">{{ latest_payment.month }}</div>{% endif %}
+    </div>
+  </div>
+
+  <!-- Payments and issues -->
+  <div class="two-col">
+    <div class="dash-card">
+      <h2>Recent payments</h2>
+      {% if payments %}
+      <div class="table-wrap">
+        <table class="dash-table">
+          <tr><th>Month</th><th>Amount</th><th>Status</th></tr>
+          {% for p in payments %}
+          <tr>
+            <td>{{ p.month }}</td>
+            <td>KES {{ p.amount|floatformat:0 }}</td>
+            <td><span class="badge-s {{ p.status }}">{{ p.get_status_display }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      <p style="margin:12px 0 0"><a href="{% url 'payments' %}">View all payments</a></p>
+      {% else %}<p class="dash-empty">No payments recorded yet.</p>{% endif %}
+    </div>
+
+    <div class="dash-card">
+      <h2>My issues</h2>
+      {% if issues %}
+      <div class="table-wrap">
+        <table class="dash-table">
+          <tr><th>Issue</th><th>Status</th></tr>
+          {% for i in issues %}
+          <tr>
+            <td>{{ i.title }}</td>
+            <td><span class="badge-s {{ i.status }}">{{ i.get_status_display }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="dash-empty">No issues reported. All good!</p>{% endif %}
+    </div>
+  </div>
+
+  <!-- Notices -->
+  <div class="dash-card">
+    <h2>Latest notices</h2>
+    {% for n in notices %}
+      <div class="notice-item">
+        <strong>{{ n.title }}</strong>
+        <div>{{ n.message }}</div>
+        <div class="notice-meta">{{ n.created_at|date:"d M Y" }}</div>
+      </div>
+    {% empty %}
+      <p class="dash-empty">No notices right now.</p>
+    {% endfor %}
+  </div>
+
+  {% else %}
+
+  <!-- Unassigned Tenant View: Browse & Request Vacant Units -->
+  <div class="dash-card dash-welcome">
+    <div class="welcome-icon">🏠</div>
+    <h2>Welcome to Keja Yangu</h2>
+    <p>You are not assigned to a unit yet. Browse available vacant units below and send a request to the landlord.</p>
+    {% if not is_landlord %}
+      <p>Own a property? <a href="{% url 'request_landlord' %}">Request landlord access</a>.</p>
+    {% endif %}
+  </div>
+
+  <div class="dash-card">
+    <h2>Available Vacant Units 🔑</h2>
+    {% if vacant_units %}
+    <div class="table-wrap">
+      <table class="dash-table">
+        <tr>
+          <th>Property</th>
+          <th>Location</th>
+          <th>Unit</th>
+          <th>Monthly Rent</th>
+          <th>Request Unit</th>
+        </tr>
+        {% for u in vacant_units %}
+        <tr>
+          <td><strong>{{ u.property.name }}</strong></td>
+          <td>{{ u.property.location }}</td>
+          <td>{{ u.unit_number }}</td>
+          <td>KES {{ u.rent_amount|floatformat:0 }}</td>
+          <td>
+            <form method="POST" style="display: flex; gap: 6px; flex-wrap: wrap;">
+              {% csrf_token %}
+              <input type="hidden" name="unit_id" value="{{ u.id }}">
+              <input type="text" name="message" placeholder="Note (e.g., Moving in Jan)" style="padding: 6px; width: 160px;">
+              <button type="submit" name="request_unit" class="btn-dash">Request Unit</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+      <p class="dash-empty">No vacant units available at the moment.</p>
+    {% endif %}
+  </div>
+
+  {% if my_requests %}
+  <div class="dash-card">
+    <h2>My Unit Requests 📩</h2>
+    <div class="table-wrap">
+      <table class="dash-table">
+        <tr><th>Property & Unit</th><th>Date Requested</th><th>Status</th></tr>
+        {% for r in my_requests %}
+        <tr>
+          <td>{{ r.unit.property.name }} - {{ r.unit.unit_number }}</td>
+          <td>{{ r.created_at|date:"d M Y" }}</td>
+          <td><span class="badge-s {{ r.status }}">{{ r.get_status_display }}</span></td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% endif %}
+</div>
+{% endblock %}

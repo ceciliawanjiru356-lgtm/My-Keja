@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}Become a Landlord | Keja Yangu{% endblock %}
+
+{% block content %}
+<div class="container dash">
+  <div class="dash-top">
+    <div>
+      <h1>Become a Landlord 🏢</h1>
+      <p class="dash-sub">Submit your property details for admin verification.</p>
+    </div>
+    <div class="dash-actions">
+      <a class="btn-dash btn-dash-outline" href="{% url 'dashboard' %}">Back to dashboard</a>
+    </div>
+  </div>
+
+  <div class="dash-card" style="max-width: 550px;">
+    {% if existing_request %}
+      <div class="auth-alert" role="alert">
+        ⏳ <strong>Request Pending:</strong> You submitted a request for <strong>{{ existing_request.property_name }}</strong> ({{ existing_request.location }}) on {{ existing_request.created_at|date:"d M Y" }}. Please wait for admin approval.
+      </div>
+    {% else %}
+      <form method="POST">
+        {% csrf_token %}
+
+        <div style="margin-bottom: 12px;">
+          <label>National ID Number</label><br>
+          <input type="text" name="id_number" value="{{ profile.id_number }}" placeholder="e.g., 12345678" required style="width: 100%; padding: 8px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label>Phone Number (M-Pesa)</label><br>
+          <input type="tel" name="phone_number" value="{{ profile.phone_number }}" placeholder="e.g., 0712345678" required style="width: 100%; padding: 8px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label>Property / Apartment Name</label><br>
+          <input type="text" name="property_name" placeholder="e.g., Sunrise Apartments" required style="width: 100%; padding: 8px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label>Property Location</label><br>
+          <input type="text" name="location" placeholder="e.g., Juja, Gate A" required style="width: 100%; padding: 8px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label>Additional Notes (Optional)</label><br>
+          <textarea name="message" rows="3" placeholder="Number of units, brief description..." style="width: 100%; padding: 8px;"></textarea>
+        </div>
+
+        <button type="submit" class="btn-dash">Submit Landlord Request</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
