@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import api from '../services/api';
 
 export default function RequestLandlord() {
-  // Placeholder state matching your Django template context
   const [existingRequest, setExistingRequest] = useState(null);
+  const [isLandlord, setIsLandlord] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   const [formData, setFormData] = useState({
     id_number: '',
@@ -17,19 +21,69 @@ export default function RequestLandlord() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const today = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+  // Ask the server whether this user already has a pending request
+  useEffect(() => {
+    api
+      .get('/api/request-landlord/')
+      .then((res) => {
+        if (res.data.role === 'landlord') {
+          setIsLandlord(true);
+        } else if (res.data.pending) {
+          setExistingRequest({
+            property_name: res.data.property_name,
+            location: res.data.location,
+            created_at: res.data.created_at,
+          });
+        }
+      })
+      .catch((err) => console.log('REQUEST STATUS ERROR:', err))
+      .finally(() => setLoading(false));
+  }, []);
 
-    setExistingRequest({
-      property_name: formData.property_name.trim(),
-      location: formData.location.trim(),
-      created_at: today,
-    });
+  const formatErrors = (data) => {
+    if (!data || typeof data !== 'object') return 'Could not submit your request. Please try again.';
+    return Object.values(data).flat().map(String).join(' ');
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+
+    try {
+      const res = await api.post('/api/request-landlord/', {
+        id_number: formData.id_number.trim(),
+        phone_number: formData.phone_number.replace(/\s+/g, ''),
+        property_name: formData.property_name.trim(),
+        location: formData.location.trim(),
+        message: formData.message.trim(),
+      });
+
+      setExistingRequest({
+        property_name: formData.property_name.trim(),
+        location: formData.location.trim(),
+        created_at:
+          res.data.created_at ||
+          new Date().toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+      });
+    } catch (err) {
+      console.log('LANDLORD REQUEST ERROR:', err);
+      if (err.response) {
+        setError(
+          err.response.status === 400
+            ? formatErrors(err.response.data)
+            : `Server said ${err.response.status}: ${JSON.stringify(err.response.data).slice(0, 200)}`
+        );
+      } else {
+        setError(`No response from server: ${err.message}`);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -47,14 +101,24 @@ export default function RequestLandlord() {
       </div>
 
       <div className="dash-card" style={{ maxWidth: '550px' }}>
-        {existingRequest ? (
+        {loading ? (
+          <p className="dash-empty">Loading...</p>
+        ) : isLandlord ? (
+          <div className="auth-alert" role="alert">
+            ✅ You are already an approved landlord.{' '}
+            <Link to="/landlord">Go to your landlord dashboard</Link>
+          </div>
+        ) : existingRequest ? (
           <div className="auth-alert" role="alert">
             ⏳ <strong>Request Pending:</strong> You submitted a request for{' '}
-            <strong>{existingRequest.property_name}</strong> ({existingRequest.location}) on{' '}
-            {existingRequest.created_at}. Please wait for admin approval.
+            <strong>{existingRequest.property_name}</strong> ({existingRequest.location})
+            {existingRequest.created_at ? ` on ${existingRequest.created_at}` : ''}. Please wait for
+            admin approval.
           </div>
         ) : (
           <form onSubmit={handleSubmit}>
+            {error && <p style={{ color: 'red' }}>{error}</p>}
+
             <div style={{ marginBottom: '12px' }}>
               <label>National ID Number</label>
               <br />
@@ -124,8 +188,8 @@ export default function RequestLandlord() {
               ></textarea>
             </div>
 
-            <button type="submit" className="btn-dash">
-              Submit Landlord Request
+            <button type="submit" className="btn-dash" disabled={submitting}>
+              {submitting ? 'Submitting...' : 'Submit Landlord Request'}
             </button>
           </form>
         )}

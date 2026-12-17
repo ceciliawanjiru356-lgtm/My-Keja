@@ -1,200 +1,216 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import api from '../services/api';
 
 export default function Issues() {
-  const [showForm, setShowForm] = useState(false);
+  const [issues, setIssues] = useState([]);
+  const [myUnits, setMyUnits] = useState([]);
   const [unitId, setUnitId] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [role, setRole] = useState(localStorage.getItem('role') || 'tenant');
+  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(true);
 
-  // Toggle between 'tenant' and 'landlord' to preview both views
-  const role = 'tenant';
+  const toList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
-  // Placeholder state matching your Django template variables
-  const [units] = useState([]);
-  const [issues, setIssues] = useState([]);
-  const [statusUpdates, setStatusUpdates] = useState({});
+  const loadIssuesData = async () => {
+    setLoading(true);
+    try {
+      const [meRes, issuesRes, unitsRes] = await Promise.all([
+        api.get('/api/me/'),
+        api.get('/api/issues/'),
+        api.get('/api/units/'),
+      ]);
 
-  const handleCreateIssue = (e) => {
-    e.preventDefault();
-    if (!unitId || !title.trim() || !description.trim()) return;
+      const me = meRes.data || {};
+      const userRole = me.role || role;
+      setRole(userRole);
+      setIssues(toList(issuesRes.data));
 
-    const selectedUnit = units.find((u) => String(u.id) === String(unitId));
-    const newIssue = {
-      id: Date.now(),
-      title,
-      description,
-      unit: selectedUnit || { property: { name: 'Property' }, unit_number: unitId },
-      created_at: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-      status: 'open',
-      status_display: 'Open',
-    };
+      if (userRole !== 'landlord') {
+        const allUnits = toList(unitsRes.data);
+        let assignedUnits = allUnits.filter(
+          (u) =>
+            (me.id && u.tenant === me.id) ||
+            (me.username && u.tenant_username === me.username) ||
+            (me.unit_id && u.id === me.unit_id)
+        );
 
-    setIssues([newIssue, ...issues]);
-    setUnitId('');
-    setTitle('');
-    setDescription('');
-    setShowForm(false);
+        // Fallback if /api/me/ knows unit_id but UnitSerializer didn't include tenant fields
+        if (assignedUnits.length === 0 && me.unit_id) {
+          assignedUnits = [
+            {
+              id: me.unit_id,
+              unit_number: me.unit_number || `Unit ${me.unit_id}`,
+              property_name: '',
+            },
+          ];
+        }
+
+        setMyUnits(assignedUnits);
+        if (assignedUnits.length > 0) {
+          setUnitId(String(assignedUnits[0].id));
+        }
+      }
+    } catch (err) {
+      console.error('ISSUES LOAD ERROR:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleUpdateStatus = (e, issueId) => {
+  useEffect(() => {
+    loadIssuesData();
+  }, []);
+
+  const handleCreateIssue = async (e) => {
     e.preventDefault();
-    const newStatus = statusUpdates[issueId];
-    if (!newStatus) return;
+    setMessage('');
+    try {
+      await api.post('/api/issues/', {
+        unit: Number(unitId),
+        title,
+        description,
+      });
+      setTitle('');
+      setDescription('');
+      setMessage('Maintenance issue reported!');
+      loadIssuesData();
+    } catch (err) {
+      console.error('CREATE ISSUE ERROR:', err);
+      setMessage(
+        err.response?.data?.detail ||
+          JSON.stringify(err.response?.data) ||
+          'Could not submit issue.'
+      );
+    }
+  };
 
-    const labels = {
-      open: 'Open',
-      in_progress: 'In progress',
-      resolved: 'Resolved',
-    };
+  const handleStatusChange = async (issueId, newStatus) => {
+    try {
+      await api.patch(`/api/issues/${issueId}/`, { status: newStatus });
+      loadIssuesData();
+    } catch (err) {
+      console.error('UPDATE STATUS ERROR:', err);
+    }
+  };
 
-    setIssues((prev) =>
-      prev.map((item) =>
-        item.id === issueId
-          ? { ...item, status: newStatus, status_display: labels[newStatus] || newStatus }
-          : item
-      )
+  if (loading) {
+    return (
+      <div className="container dash">
+        <p>Loading issues...</p>
+      </div>
     );
-  };
+  }
 
   return (
-    <div className="container">
-      <div className="topbar">
+    <div className="container dash">
+      <div className="dash-top">
         <div>
-          <h1>{role === 'landlord' ? 'Property Issues' : 'My issues'}</h1>
-          <p className="sub">
-            {role === 'landlord'
-              ? 'Maintenance problems reported by your tenants.'
-              : 'Problems you have reported.'}
-          </p>
+          <h1>Maintenance Issues 🔧</h1>
+          <p className="dash-sub">Report and track repairs for your unit.</p>
         </div>
-
-        {/* Only Tenants see the Report Issue button */}
-        {role === 'tenant' && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setShowForm(true)}
+        <div className="dash-actions">
+          <Link
+            to={role === 'landlord' ? '/landlord' : '/dashboard'}
+            className="btn-dash btn-dash-outline"
           >
-            + Report an issue
-          </button>
-        )}
+            &larr; Back to dashboard
+          </Link>
+        </div>
       </div>
 
-      {/* Tenant Report Issue Form (Hidden until button clicked) */}
-      {role === 'tenant' && showForm && (
-        <div id="issue-form" className="card" style={{ marginBottom: '1.5rem' }}>
-          <h3>Report a Maintenance Issue</h3>
-          <form onSubmit={handleCreateIssue}>
-            <div style={{ marginBottom: '10px' }}>
-              <label>House / Unit</label>
-              <br />
-              <select
-                name="unit_id"
-                value={unitId}
-                onChange={(e) => setUnitId(e.target.value)}
-                required
-                style={{ width: '100%', padding: '8px' }}
-              >
-                <option value="">-- Select Your Unit --</option>
-                {units.map((unit) => (
-                  <option key={unit.id} value={unit.id}>
-                    {unit.property.name} - Unit {unit.unit_number}
-                  </option>
-                ))}
-              </select>
-            </div>
+      {message && <div className="auth-success">{message}</div>}
 
-            <div style={{ marginBottom: '10px' }}>
-              <label>Issue Title</label>
-              <br />
-              <input
-                type="text"
-                name="title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Leaking kitchen sink"
-                required
-                style={{ width: '100%', padding: '8px' }}
-              />
-            </div>
+      {role !== 'landlord' && (
+        <form onSubmit={handleCreateIssue} className="dash-card">
+          <h2>Report a New Issue</h2>
 
-            <div style={{ marginBottom: '10px' }}>
-              <label>Description</label>
-              <br />
-              <textarea
-                name="description"
-                rows="3"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe the problem in detail..."
-                required
-                style={{ width: '100%', padding: '8px' }}
-              ></textarea>
-            </div>
+          <label htmlFor="unit-select">Select Unit</label>
+          <select
+            id="unit-select"
+            value={unitId}
+            onChange={(e) => setUnitId(e.target.value)}
+            required
+            style={{ width: '100%', padding: '8px', marginBottom: '12px' }}
+          >
+            <option value="">-- Select Your Unit --</option>
+            {myUnits.map((u) => (
+              <option key={u.id} value={u.id}>
+                {(u.property_name || u.property?.name || 'Unit') + ' - ' + u.unit_number}
+              </option>
+            ))}
+          </select>
 
-            <button type="submit" className="btn">Submit Issue</button>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              style={{ marginLeft: '8px' }}
-            >
-              Cancel
-            </button>
-          </form>
-        </div>
+          <label htmlFor="issue-title">Issue Title</label>
+          <input
+            type="text"
+            id="issue-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Leaking kitchen tap"
+            required
+          />
+
+          <label htmlFor="issue-desc">Description</label>
+          <textarea
+            id="issue-desc"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Describe the issue..."
+            rows="3"
+            required
+          />
+
+          <button type="submit" className="btn-dash" disabled={!unitId}>
+            Submit Issue
+          </button>
+        </form>
       )}
 
-      {/* Issues Table */}
-      <div className="card">
+      <div className="dash-card">
+        <h2>{role === 'landlord' ? 'Tenant Issues' : 'My Reported Issues'}</h2>
         {issues.length > 0 ? (
-          <table>
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Unit</th>
-                <th>Description</th>
-                <th>Date</th>
-                <th>Status</th>
-                {role === 'landlord' && <th>Action</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {issues.map((i) => (
-                <tr key={i.id}>
-                  <td><strong>{i.title}</strong></td>
-                  <td>{i.unit.property.name} ({i.unit.unit_number})</td>
-                  <td>{i.description.length > 80 ? `${i.description.slice(0, 80)}...` : i.description}</td>
-                  <td>{i.created_at}</td>
-                  <td><span className={`badge ${i.status}`}>{i.status_display}</span></td>
-
-                  {/* Only Landlords can update status */}
-                  {role === 'landlord' && (
+          <div className="table-wrap">
+            <table className="dash-table">
+              <thead>
+                <tr>
+                  <th>Unit</th>
+                  <th>Title</th>
+                  <th>Description</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issues.map((i) => (
+                  <tr key={i.id}>
+                    <td>{i.unit_number || i.unit?.unit_number || i.unit}</td>
+                    <td><strong>{i.title}</strong></td>
+                    <td>{i.description}</td>
                     <td>
-                      <form onSubmit={(e) => handleUpdateStatus(e, i.id)} style={{ display: 'flex', gap: '6px' }}>
+                      {role === 'landlord' ? (
                         <select
-                          name="status"
-                          value={statusUpdates[i.id] ?? i.status}
-                          onChange={(e) => setStatusUpdates({ ...statusUpdates, [i.id]: e.target.value })}
-                          style={{ padding: '4px' }}
+                          value={i.status}
+                          onChange={(e) => handleStatusChange(i.id, e.target.value)}
                         >
                           <option value="open">Open</option>
-                          <option value="in_progress">In progress</option>
+                          <option value="in_progress">In Progress</option>
                           <option value="resolved">Resolved</option>
                         </select>
-                        <button type="submit" className="btn">Save</button>
-                      </form>
+                      ) : (
+                        <span className={`badge-s ${i.status}`}>
+                          {i.status_display || i.status}
+                        </span>
+                      )}
                     </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <p className="empty">
-            {role === 'landlord'
-              ? 'No issues reported on your properties yet.'
-              : 'You have not reported any issues.'}
-          </p>
+          <p className="dash-empty">No issues recorded yet.</p>
         )}
       </div>
     </div>

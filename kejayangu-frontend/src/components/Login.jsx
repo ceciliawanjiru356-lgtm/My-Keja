@@ -10,28 +10,34 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    console.log('NEW LOGIN CODE RUNNING');
     setError('');
 
-    const formData = new FormData();
-    formData.append('username', username);
-    formData.append('password', password);
-
     try {
-      const res = await api.post('/login/', formData);
+      // remove any old token so it isn't sent with the login request
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
 
-      // Check if Django redirected to the landlord page or returned landlord content
-      const finalUrl = res.request?.responseURL || '';
-      const htmlText = typeof res.data === 'string' ? res.data : '';
+      const res = await api.post('/api/login/', { username, password });
 
-      if (finalUrl.includes('landlord') || htmlText.includes('Landlord dashboard')) {
-        localStorage.setItem('role', 'landlord');
-        navigate('/landlord');
-      } else {
-        localStorage.setItem('role', 'tenant');
-        navigate('/dashboard');
-      }
+      localStorage.setItem('access_token', res.data.access);
+      localStorage.setItem('refresh_token', res.data.refresh);
+      localStorage.setItem('role', res.data.role);
+      localStorage.setItem('username', res.data.username);
+      localStorage.setItem('first_name', res.data.first_name || '');
+
+      navigate(res.data.role === 'landlord' ? '/landlord' : '/dashboard');
     } catch (err) {
-      setError('Invalid username or password.');
+      console.log('LOGIN ERROR:', err);
+      if (err.response) {
+        setError(
+          err.response.status === 401
+            ? 'Invalid username or password.'
+            : `Server said ${err.response.status}: ${JSON.stringify(err.response.data)}`
+        );
+      } else {
+        setError(`No response from server: ${err.message}`);
+      }
     }
   };
 

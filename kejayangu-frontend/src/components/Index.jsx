@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import api from '../services/api';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -15,12 +16,22 @@ export default function Home() {
     password2: '',
   });
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleRegister = (e) => {
+  // Turns the backend's error object into one readable message
+  const formatErrors = (data) => {
+    if (!data || typeof data !== 'object') return 'Registration failed. Please try again.';
+    return Object.values(data)
+      .flat()
+      .map(String)
+      .join(' ');
+  };
+
+  const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -37,8 +48,35 @@ export default function Home() {
       return;
     }
 
-    // Redirect to dashboard or login after registration
-    navigate('/dashboard');
+    setLoading(true);
+    try {
+      // remove any old session so it is not sent with the register request
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
+
+      const res = await api.post('/api/register/', { ...formData, phone: cleanPhone });
+
+      localStorage.setItem('access_token', res.data.access);
+      localStorage.setItem('refresh_token', res.data.refresh);
+      localStorage.setItem('role', res.data.role);
+      localStorage.setItem('username', res.data.username || '');
+      localStorage.setItem('first_name', res.data.first_name || '');
+
+      navigate('/dashboard');
+    } catch (err) {
+      console.log('REGISTER ERROR:', err);
+      if (err.response) {
+        setError(
+          err.response.status === 400
+            ? formatErrors(err.response.data)
+            : `Server said ${err.response.status}: ${JSON.stringify(err.response.data).slice(0, 200)}`
+        );
+      } else {
+        setError(`No response from server: ${err.message}`);
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -126,8 +164,8 @@ export default function Home() {
                   required
                 />
                 <br /><br />
-                <button type="submit" className="btn btn-light btn-lg w-100">
-                  Register
+                <button type="submit" className="btn btn-light btn-lg w-100" disabled={loading}>
+                  {loading ? 'Creating account...' : 'Register'}
                 </button>
               </form>
 
@@ -150,7 +188,7 @@ export default function Home() {
             <div className="card feature h-100">
               <div className="feature-icon">💰</div>
               <h3>Pay rent</h3>
-              <p>See your rent status and payment history at a glance. M-Pesa payments are coming soon.</p>
+              <p>See your rent status and payment history at a glance. Pay with M-Pesa right from your dashboard.</p>
             </div>
           </div>
           <div className="col-md-4">

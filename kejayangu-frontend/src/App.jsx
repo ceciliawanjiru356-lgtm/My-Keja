@@ -7,7 +7,7 @@ import Dashboard from './components/Dashboard';
 import Landlord from './components/Landlord';
 import RequestLandlord from './components/RequestLandlord';
 import Notices from './components/Notices';
-import Issues from './components/issues';
+import Issues from './components/Issues';
 import Payments from './components/Payments';
 
 export default function App() {

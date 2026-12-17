@@ -21,7 +21,12 @@ from django.contrib import messages
 from .models import Property, Notice 
 from django.contrib.auth.models import User
 from .models import Unit, UnitRequest
-
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import permissions
 
 # Create your views here.
 
@@ -144,18 +149,18 @@ def request_landlord(request):
         'profile': profile,
     })
 
-
 @login_required
 def dashboard(request):
     if request.user.profile.role == 'landlord' and request.GET.get('view') != 'tenant':
         return redirect('landlord')
 
-    # Handle Tenant requesting a vacant unit
+    # Tenant requesting a vacant unit
     if request.method == 'POST' and 'request_unit' in request.POST:
         unit = get_object_or_404(Unit, id=request.POST.get('unit_id'), tenant__isnull=True)
-        
-        # Prevent duplicate pending requests for the same unit
-        already_requested = UnitRequest.objects.filter(unit=unit, tenant=request.user, status='pending').exists()
+
+        already_requested = UnitRequest.objects.filter(
+            unit=unit, tenant=request.user, status='pending'
+        ).exists()
         if already_requested:
             messages.warning(request, "You already have a pending request for this unit.")
         else:
@@ -167,15 +172,29 @@ def dashboard(request):
             messages.success(request, f"Request sent for {unit}! Waiting for landlord approval.")
         return redirect('dashboard')
 
-    my_units = Unit.objects.filter(tenant=request.user)
+    my_unit = Unit.objects.filter(tenant=request.user).select_related('property').first()
     vacant_units = Unit.objects.filter(tenant__isnull=True).select_related('property')
-    my_requests = UnitRequest.objects.filter(tenant=request.user).select_related('unit', 'unit__property').order_by('-created_at')
+    my_requests = (
+        UnitRequest.objects.filter(tenant=request.user)
+        .select_related('unit', 'unit__property')
+        .order_by('-created_at')
+    )
+    payments = Payment.objects.filter(tenant=request.user).order_by('-id')[:5]
+    issues_qs = Issue.objects.filter(reported_by=request.user)
+    notices = (
+        Notice.objects.filter(property__unit__tenant=request.user)
+        .distinct().order_by('-created_at')[:5]
+    )
 
     return render(request, 'dashboard.html', {
-        'units': my_units,
+        'unit': my_unit,
         'vacant_units': vacant_units,
         'my_requests': my_requests,
-        # ... keep any other context variables your tenant dashboard already uses ...
+        'payments': payments,
+        'latest_payment': payments[0] if payments else None,
+        'issues': issues_qs,
+        'notices': notices,
+        'is_landlord': request.user.profile.role == 'landlord',
     })
 
 
@@ -307,27 +326,33 @@ def landlord(request):
 
     
 @login_required(login_url='login')
-@require_POST           
-def payments(request):
+@require_POST
+def initiate_mpesa_payment(request):
     unit = Unit.objects.filter(tenant=request.user).first()
     if not unit:
         messages.error(request, 'You are not assigned to a unit.')
-        return redirect('dashboard')
+        return redirect('payments')
 
     phone = request.POST.get('phone') or request.user.profile.phone
     payment = Payment.objects.create(
-        unit=unit, tenant=request.user, amount=unit.rent_amount,
-        status='pending', date=date.today(), month=date.today().strftime('%B %Y'),
+        unit=unit,
+        tenant=request.user,
+        amount=unit.rent_amount,
+        status='pending',
+        date=date.today(),
+        month=date.today().strftime('%B %Y'),
     )
     try:
         result = mpesa.stk_push(phone, unit.rent_amount, f'Unit{unit.unit_number}')
-    except Exception:
+        print("MPESA RESPONSE:", result)
+    except Exception as e:
+        print("MPESA ERROR:", repr(e))
         payment.status = 'failed'
         payment.save()
-        messages.error(request, 'Could not reach M-Pesa. Try again.')
-        return redirect('dashboard')
+        messages.error(request, f'M-Pesa Error: {e}')
+        return redirect('payments')
 
-    if result.get('ResponseCode') == '0':
+    if str(result.get('ResponseCode')) == '0':
         payment.checkout_request_id = result['CheckoutRequestID']
         payment.save()
         messages.success(request, 'Check your phone and enter your M-Pesa PIN.')
@@ -335,7 +360,7 @@ def payments(request):
         payment.status = 'failed'
         payment.save()
         messages.error(request, result.get('errorMessage', 'Payment request failed.'))
-    return redirect('dashboard')
+    return redirect('payments')
 
 
 @csrf_exempt
@@ -365,7 +390,161 @@ def payments(request):
         items = Payment.objects.filter(tenant=request.user)
     items = items.select_related('unit', 'tenant').order_by('-date')
     return render(request, 'payments.html', {'payments': items})
+
+class LoginSerializer(TokenObtainPairSerializer):
+    def validate(self, attrs):
+        data = super().validate(attrs)
+        data['role'] = self.user.profile.role  # 'landlord', 'tenant' or 'pending'
+        return data
+
+class ApiLoginView(TokenObtainPairView):
+    serializer_class = LoginSerializer
+
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+@api_view(['GET'])
+def me(request):
+    profile = getattr(request.user, 'profile', None)
+    return Response({
+        'username': request.user.username,
+        'first_name': request.user.first_name,
+        'role': profile.role if profile else 'tenant',
+    })
     
-    
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def me(request):
+    profile = getattr(request.user, 'profile', None)
+    unit = Unit.objects.filter(tenant=request.user).first()
+    phone = ''
+    if profile:
+        phone = getattr(profile, 'phone', '') or getattr(profile, 'phone_number', '')
+
+    return Response({
+        'id': request.user.id,
+        'username': request.user.username,
+        'first_name': request.user.first_name,
+        'email': request.user.email,
+        'role': getattr(profile, 'role', 'tenant') if profile else 'tenant',
+        'phone': phone,
+        'unit_id': unit.id if unit else None,
+        'unit_number': unit.unit_number if unit else None,
+    })
 
 
+from rest_framework.permissions import AllowAny
+from rest_framework_simplejwt.tokens import RefreshToken
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def api_register(request):
+    data = request.data
+    form = UserCreationForm({
+        'username': data.get('username'),
+        'password1': data.get('password1'),
+        'password2': data.get('password2'),
+    })
+    email = (data.get('email') or '').strip()
+    phone = (data.get('phone') or '').replace(' ', '')
+
+    errors = {}
+    if not re.fullmatch(r'(\+254|0)[17]\d{8}', phone):
+        errors['phone'] = ['Enter a valid Kenyan phone number, e.g. 0712345678 or +254712345678.']
+    if not form.is_valid():
+        errors.update({k: [str(e) for e in v] for k, v in form.errors.items()})
+    if errors:
+        return Response(errors, status=400)
+
+    user = form.save()
+    user.email = email
+    user.save()
+    Profile.objects.update_or_create(user=user, defaults={'phone': phone})
+
+    refresh = RefreshToken.for_user(user)
+    profile = getattr(user, 'profile', None)
+    return Response({
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+        'role': profile.role if profile else 'tenant',
+        'username': user.username,
+        'first_name': user.first_name,
+    }, status=201)
+
+@api_view(['GET', 'POST'])
+@permission_classes([permissions.IsAuthenticated])
+def api_request_landlord(request):
+    profile = request.user.profile
+    pending = LandlordRequest.objects.filter(user=request.user, status='pending').first()
+
+    if request.method == 'GET':
+        return Response({
+            'role': profile.role,
+            'pending': bool(pending),
+            'property_name': pending.property_name if pending else '',
+            'location': pending.location if pending else '',
+        })
+
+    if profile.role == 'landlord':
+        return Response({'detail': 'You are already an approved landlord.'}, status=400)
+    if pending:
+        return Response({'detail': 'You already have a pending request.'}, status=400)
+
+    d = request.data
+    LandlordRequest.objects.create(
+        user=request.user,
+        id_number=(d.get('id_number') or '').strip(),
+        property_name=(d.get('property_name') or '').strip(),
+        location=(d.get('location') or '').strip(),
+        message=(d.get('message') or '').strip(),
+        status='pending',
+    )
+    profile.role = 'pending'
+    profile.id_number = (d.get('id_number') or '').strip()
+    profile.save()
+    return Response({'detail': 'Request submitted.'}, status=201)
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def api_request_landlord(request):
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    pending = LandlordRequest.objects.filter(user=request.user, status='pending').first()
+
+    def fmt(req):
+        created = getattr(req, 'created_at', None)
+        return created.strftime('%d %b %Y') if created else ''
+
+    if request.method == 'GET':
+        return Response({
+            'role': profile.role,
+            'pending': bool(pending),
+            'property_name': pending.property_name if pending else '',
+            'location': pending.location if pending else '',
+            'created_at': fmt(pending) if pending else '',
+        })
+
+    if profile.role == 'landlord':
+        return Response({'detail': 'You are already an approved landlord.'}, status=400)
+    if pending:
+        return Response({'detail': 'You already have a pending request.'}, status=400)
+
+    d = request.data
+    id_number = (d.get('id_number') or '').strip()
+    phone = (d.get('phone_number') or '').replace(' ', '')
+    if not re.fullmatch(r'(\+254|0)[17]\d{8}', phone):
+        return Response({'phone_number': ['Enter a valid Kenyan phone number.']}, status=400)
+
+    req = LandlordRequest.objects.create(
+        user=request.user,
+        id_number=id_number,
+        property_name=(d.get('property_name') or '').strip(),
+        location=(d.get('location') or '').strip(),
+        message=(d.get('message') or '').strip(),
+        status='pending',
+    )
+    profile.role = 'pending'
+    profile.id_number = id_number
+    profile.phone = phone
+    profile.save()
+    return Response({'detail': 'Request submitted.', 'created_at': fmt(req)}, status=201)

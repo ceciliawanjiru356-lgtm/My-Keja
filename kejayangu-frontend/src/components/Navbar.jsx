@@ -45,21 +45,7 @@ export default function Navbar() {
             </li>
           </ul>
 
-          <form
-            className="d-flex ms-lg-3 mt-2 mt-lg-0"
-            role="search"
-            onSubmit={(e) => e.preventDefault()}
-          >
-            <input
-              className="form-control form-control-sm me-2"
-              type="search"
-              placeholder="Search"
-              aria-label="Search"
-            />
-            <button className="btn btn-light btn-sm fw-semibold" type="submit">
-              Search
-            </button>
-          </form>
+        {/*  */}
         </div>
       </div>
     </nav>
